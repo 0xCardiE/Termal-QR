@@ -24,6 +24,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
 
+if sys.version_info < (3, 7):
+    sys.stderr.write(
+        "Termal Easy Pair needs Python 3.7 or newer (got %s).\n"
+        % sys.version.split()[0]
+    )
+    raise SystemExit(1)
+
 TTL_SECONDS = 180
 KEY_RE = re.compile(
     r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521)"
@@ -1156,7 +1163,7 @@ class QrSegment:
 
 # ---- Private helper class ----
 
-class _BitBuffer(list[int]):
+class _BitBuffer(list):
 	"""An appendable sequence of bits (0s and 1s). Mainly used by QrSegment."""
 	
 	def append_bits(self, val: int, n: int) -> None:
