@@ -15,7 +15,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -126,25 +125,29 @@ def install_public_key(public_key):
 
 
 def _print_qr(text):
-    qrencode = shutil.which("qrencode")
-    if qrencode:
-        subprocess.run(
-            [qrencode, "-t", "ANSIUTF8", "-m", "2", text],
-            check=False,
-        )
-        return
-    qr = QrCode.encode_text(text, QrCode.Ecc.MEDIUM)
+    # Half-block Unicode: 1 column per module, 2 modules per row.
+    # Fits a normal terminal; ANSI 2-space modules wrap and look huge.
+    qr = QrCode.encode_text(text, QrCode.Ecc.LOW)
     size = qr.get_size()
-    border = 3
+    border = 1
     sys.stdout.write("\n")
-    for y in range(-border, size + border):
+    y = -border
+    end = size + border
+    while y < end:
         row = []
-        for x in range(-border, size + border):
-            if qr.get_module(x, y):
-                row.append("\033[40m  \033[0m")
+        for x in range(-border, end):
+            top = qr.get_module(x, y)
+            bot = y + 1 < end and qr.get_module(x, y + 1)
+            if top and bot:
+                row.append("█")
+            elif top:
+                row.append("▀")
+            elif bot:
+                row.append("▄")
             else:
-                row.append("\033[47m  \033[0m")
+                row.append(" ")
         sys.stdout.write("".join(row) + "\n")
+        y += 2
     sys.stdout.write("\n")
 
 
