@@ -168,6 +168,51 @@ def print_invite(invite):
     print()
 
 
+def _read_http_body(handler, max_len=8192):
+    """Read JSON body from Content-Length or chunked transfer encoding."""
+    length_hdr = handler.headers.get("Content-Length")
+    if length_hdr is not None and str(length_hdr).strip() != "":
+        try:
+            length = int(length_hdr)
+        except ValueError:
+            return None
+        if length < 1 or length > max_len:
+            return None
+        return handler.rfile.read(length)
+    te = (handler.headers.get("Transfer-Encoding") or "").lower()
+    if "chunked" not in te:
+        return None
+    chunks = []
+    total = 0
+    while True:
+        line = handler.rfile.readline()
+        if not line:
+            return None
+        try:
+            size = int(line.split(b";", 1)[0].strip(), 16)
+        except ValueError:
+            return None
+        if size < 0:
+            return None
+        if size == 0:
+            while True:
+                trailer = handler.rfile.readline()
+                if trailer in (b"\r\n", b"\n", b""):
+                    break
+            break
+        total += size
+        if total > max_len:
+            return None
+        data = handler.rfile.read(size)
+        if len(data) != size:
+            return None
+        chunks.append(data)
+        crlf = handler.rfile.read(2)
+        if crlf != b"\r\n":
+            return None
+    return b"".join(chunks)
+
+
 def make_handler(state):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -180,6 +225,10 @@ def make_handler(state):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _reject(self, error, code=400):
+            print("Pairing POST rejected (%s)." % error)
+            self._json(code, {"ok": False, "error": error})
 
         def do_GET(self):
             path = self.path.split("?", 1)[0]
@@ -198,32 +247,33 @@ def make_handler(state):
             if path != "/pair":
                 self.send_error(404)
                 return
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            if length < 1 or length > 8192:
-                self._json(400, {"ok": False, "error": "invalid body"})
+            raw = _read_http_body(self)
+            if not raw:
+                self._reject("invalid body")
                 return
             try:
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = json.loads(raw.decode("utf-8"))
             except Exception:
-                self._json(400, {"ok": False, "error": "invalid json"})
+                self._reject("invalid json")
                 return
             token = payload.get("token") if isinstance(payload, dict) else None
             key = payload.get("public_key") if isinstance(payload, dict) else None
             if not isinstance(token, str) or not isinstance(key, str):
-                self._json(400, {"ok": False, "error": "missing fields"})
+                self._reject("missing fields")
                 return
             if len(token) != len(state["token"]) or not hmac.compare_digest(
                 token, state["token"]
             ):
-                self._json(403, {"ok": False, "error": "bad token"})
+                self._reject("bad token", 403)
                 return
             key = key.strip()
             if "\n" in key or "\r" in key or not KEY_RE.match(key):
-                self._json(400, {"ok": False, "error": "invalid public key"})
+                self._reject("invalid public key")
                 return
             try:
                 install_public_key(key)
             except Exception as exc:
+                print("Could not install public key: %s" % exc)
                 self._json(500, {"ok": False, "error": str(exc)})
                 return
             state["paired"] = True
@@ -269,7 +319,9 @@ def main():
         }
     )
     print_invite(invite)
-    print("Waiting for Termal on this network (Wi-Fi / VPN / Tailscale)…")
+    print("Phone will POST http://%s:%s/pair" % (host, listen_port))
+    print("Keep this running. The phone must reach that address")
+    print("(same Wi-Fi, Tailscale/VPN, or an open port on this host).")
     print("Ctrl-C to cancel.\n")
     deadline = time.time() + TTL_SECONDS
     try:
