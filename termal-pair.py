@@ -125,11 +125,13 @@ def install_public_key(public_key):
 
 
 def _print_qr(text):
-    # Half-block Unicode: 1 column per module, 2 modules per row.
-    # Fits a normal terminal; ANSI 2-space modules wrap and look huge.
+    # Colored ▄ fills each cell (bg = upper module, fg = lower). Black on white
+    # with a quiet zone. Plain █ blocks leave gaps and invert on dark terminals,
+    # which phone cameras usually will not decode.
     qr = QrCode.encode_text(text, QrCode.Ecc.LOW)
     size = qr.get_size()
-    border = 1
+    border = 2
+    reset = "\033[0m"
     sys.stdout.write("\n")
     y = -border
     end = size + border
@@ -138,15 +140,10 @@ def _print_qr(text):
         for x in range(-border, end):
             top = qr.get_module(x, y)
             bot = y + 1 < end and qr.get_module(x, y + 1)
-            if top and bot:
-                row.append("█")
-            elif top:
-                row.append("▀")
-            elif bot:
-                row.append("▄")
-            else:
-                row.append(" ")
-        sys.stdout.write("".join(row) + "\n")
+            bg = 40 if top else 47
+            fg = 30 if bot else 37
+            row.append("\033[%d;%dm▄" % (bg, fg))
+        sys.stdout.write("".join(row) + reset + "\n")
         y += 2
     sys.stdout.write("\n")
 
@@ -155,17 +152,19 @@ def print_invite(invite):
     print()
     print("=" * 64)
     print("  Termal Easy Pair")
-    print("  Scan this QR in the Termal app.")
+    print("  Scan this QR in the Termal app (not the system Camera).")
     print("  Treat it like a temporary access token (expires in 3 min).")
     print("=" * 64)
     try:
         _print_qr(invite)
     except Exception as exc:
         print("Could not render a QR (%s)." % exc)
-        print("Paste the invite line into Termal → Add server → Paste.")
+        print("Paste the invite line: Add server → Paste invite.")
     print()
     print("Invite:")
     print(invite)
+    print()
+    print("If Termal cannot read the QR, use Add server → Paste invite.")
     print()
 
 
