@@ -30,5 +30,8 @@ fi
 
 tmp="$(mktemp "${TMPDIR:-/tmp}/termal-pair.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
-curl -fsSL "$PAIR_PY_URL" -o "$tmp"
+# GitHub raw caches ~5 minutes. Bust so a just-pushed termal-pair.py is used.
+_sep='?'
+[[ "$PAIR_PY_URL" == *'?'* ]] && _sep='&'
+curl -fsSL "${PAIR_PY_URL}${_sep}_=$(date +%s)" -o "$tmp"
 python3 "$tmp"
